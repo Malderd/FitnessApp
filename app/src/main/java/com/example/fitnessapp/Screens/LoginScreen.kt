@@ -42,6 +42,15 @@ import com.example.fitnessapp.ui.theme.AuthTitleStyle
 import com.example.fitnessapp.ui.theme.AuthSubtitleStyle
 import com.example.fitnessapp.ui.theme.AuthButtonStyle
 import com.example.fitnessapp.ui.theme.AuthBackStyle
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.material3.CircularProgressIndicator
+import com.example.fitnessapp.data.FitnessDatabase
+import com.example.fitnessapp.ktor.syncUser
+import com.google.firebase.auth.FirebaseAuth
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.tasks.await
+import kotlinx.coroutines.CancellationException
 @Composable
 fun LoginScreen(
     onLoginSuccess: () -> Unit = {},
@@ -49,6 +58,22 @@ fun LoginScreen(
 ) {
     var email by remember { mutableStateOf("") }
     var password by remember { mutableStateOf("") }
+
+    val context = LocalContext.current
+
+    val database = remember {
+        FitnessDatabase.getDatabase(context)
+    }
+
+    val scope = rememberCoroutineScope()
+
+    var error by remember {
+        mutableStateOf("")
+    }
+
+    var isLoading by remember {
+        mutableStateOf(false)
+    }
 
     Box(
         modifier = Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background),
@@ -112,13 +137,102 @@ fun LoginScreen(
 
                 Spacer(Modifier.height(4.dp))
 
+                if (error.isNotEmpty()) {
+                    Text(
+                        text = error,
+                        color = MaterialTheme.colorScheme.error
+                    )
+                }
+
                 Button(
-                    onClick = onLoginSuccess, modifier = Modifier.fillMaxWidth().height(52.dp),
+                    onClick = {
+
+                        error = ""
+
+                        if (email.isBlank() || password.isBlank()) {
+
+                            error = "Заполните все поля"
+
+                        } else if (!android.util.Patterns.EMAIL_ADDRESS
+                                .matcher(email.trim()).matches()
+                        ) {
+
+                            error = "Некорректный email"
+
+                        } else {
+
+                            isLoading = true
+
+                            scope.launch {
+
+                                val auth = FirebaseAuth.getInstance()
+
+                                try {
+
+                                    val result =
+                                        auth.signInWithEmailAndPassword(
+                                            email.trim(),
+                                            password
+                                        ).await()
+
+                                    val firebaseUser = result.user
+                                        ?: throw Exception(
+                                            "Пользователь не найден"
+                                        )
+
+                                    val token = firebaseUser
+                                        .getIdToken(true)
+                                        .await().token
+                                        ?: throw Exception(
+                                            "Не удалось получить токен"
+                                        )
+
+                                    val name = firebaseUser.displayName
+                                        ?.takeIf { it.isNotBlank() }
+                                        ?: email.trim().substringBefore("@")
+                                            .take(100)
+
+                                    syncUser(
+                                        token,
+                                        name,
+                                        firebaseUser.uid,
+                                        database
+                                    )
+
+                                    onLoginSuccess()
+
+                                } catch (e: CancellationException) {
+
+                                    throw e
+
+                                } catch (e: Exception) {
+
+                                    auth.signOut()
+
+                                    error = e.message
+                                        ?: "Ошибка авторизации"
+
+                                } finally {
+
+                                    isLoading = false
+                                }
+                            }
+                        }
+                    },
+
+                    enabled = !isLoading, // ДОБАВЛЕНО
+
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(52.dp),
+
                     shape = RoundedCornerShape(14.dp),
+
                     colors = ButtonDefaults.buttonColors(
                         containerColor = MaterialTheme.colorScheme.primary,
                         contentColor = MaterialTheme.colorScheme.onPrimary
                     )
+
                 ) {
                     Text(
                         text = stringResource(R.string.login_button),
@@ -126,7 +240,10 @@ fun LoginScreen(
                     )
                 }
 
-                TextButton(onClick = onRegister) {
+                TextButton(
+                    onClick = onRegister,
+                    enabled = !isLoading
+                ) {
                     Text(
                         text = stringResource(R.string.login_no_account),
                         color = MaterialTheme.colorScheme.onSurfaceVariant

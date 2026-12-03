@@ -24,13 +24,61 @@ import com.example.fitnessapp.Screens.SubscriptionDetailsScreen
 import com.example.fitnessapp.Screens.SubscriptionsScreen
 import com.example.fitnessapp.Screens.VisitHistoryScreen
 import com.example.fitnessapp.Screens.WelcomeScreen
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.LaunchedEffect
+import com.example.fitnessapp.data.FitnessDatabase
+import com.example.fitnessapp.ktor.clearUserData
+import com.google.firebase.auth.FirebaseAuth
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.CancellationException
 
 @Composable
 fun AppNavHost(navController: NavHostController) {
     val context = LocalContext.current
 
+    val database = remember {
+        FitnessDatabase.getDatabase(context)
+    }
+
+    val scope = rememberCoroutineScope()
+
     val currentRoute = navController.currentBackStackEntryAsState()
         .value?.destination?.route
+
+    LaunchedEffect(Unit) {
+
+        try {
+
+            val firebaseUser = FirebaseAuth.getInstance().currentUser
+
+            if (firebaseUser != null) {
+
+                val user = database.userDao()
+                    .getByFirebaseUid(firebaseUser.uid)
+
+                if (user != null &&
+                    navController.currentDestination?.route ==
+                    Destination.Welcome.route
+                ) {
+
+                    navController.navigate(Destination.Home.route) {
+
+                        popUpTo(Destination.Welcome.route) {
+                            inclusive = true
+                        }
+
+                        launchSingleTop = true
+                    }
+                }
+            }
+
+        } catch (e: CancellationException) {
+
+            throw e
+
+        }
+    }
 
     BackHandler(
         enabled = currentRoute == Destination.Home.route ||
@@ -67,7 +115,17 @@ fun AppNavHost(navController: NavHostController) {
         composable(Destination.Register.route) {
             RegisterScreen(
                 { navController.popBackStack() },
-                { navController.navigate(Destination.Login.route)})
+                onRegisterSuccess = {
+
+                    navController.navigate(Destination.Home.route) {
+
+                        popUpTo(Destination.Welcome.route) {
+                            inclusive = true
+                        }
+
+                        launchSingleTop = true
+                    }
+                })
         }
 
         composable(Destination.Home.route) {
@@ -160,11 +218,18 @@ fun AppNavHost(navController: NavHostController) {
                    }
                },
                onLogout = {
-                   navController.navigate(Destination.Welcome.route) {
-                       popUpTo(Destination.Home.route) {
-                           inclusive = true
+                   scope.launch {
+
+                       FirebaseAuth.getInstance().signOut()
+
+                       clearUserData(database)
+
+                       navController.navigate(Destination.Welcome.route) {
+                           popUpTo(navController.graph.id) {
+                               inclusive = true
+                           }
+                           launchSingleTop = true
                        }
-                       launchSingleTop = true
                    }
                }
            )

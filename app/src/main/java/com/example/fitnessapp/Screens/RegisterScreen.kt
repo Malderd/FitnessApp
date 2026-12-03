@@ -43,7 +43,19 @@ import com.example.fitnessapp.ui.theme.AuthBackStyle
 import com.example.fitnessapp.ui.theme.AuthButtonStyle
 import com.example.fitnessapp.ui.theme.AuthSubtitleStyle
 import com.example.fitnessapp.ui.theme.AuthTitleStyle
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.ui.unit.dp
+import com.example.fitnessapp.data.FitnessDatabase
+import com.example.fitnessapp.ktor.syncUser
 import com.example.fitnessapp.ui.theme.FitnessAppTheme
+import com.google.firebase.auth.FirebaseAuth
+import com.google.firebase.auth.FirebaseUser
+import com.google.firebase.auth.UserProfileChangeRequest
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.tasks.await
+import kotlinx.coroutines.CancellationException
 
 @Composable
 fun RegisterScreen(
@@ -53,6 +65,22 @@ fun RegisterScreen(
     var name by remember { mutableStateOf("") };
     var email by remember { mutableStateOf("") };
     var password by remember { mutableStateOf("") }
+
+    val context = LocalContext.current
+
+    val database = remember {
+        FitnessDatabase.getDatabase(context)
+    }
+
+    val scope = rememberCoroutineScope()
+
+    var error by remember {
+        mutableStateOf("")
+    }
+
+    var isLoading by remember {
+        mutableStateOf(false)
+    }
 
     Box(
         modifier = Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background),
@@ -143,14 +171,135 @@ fun RegisterScreen(
 
                 Spacer(modifier = Modifier.height(4.dp))
 
+                if (error.isNotEmpty()) {
+
+                    Text(
+                        text = error,
+                        color = MaterialTheme.colorScheme.error
+                    )
+                }
+
                 Button(
-                    onClick = onRegisterSuccess,
-                    modifier = Modifier.fillMaxWidth().height(52.dp),
+                    onClick = {
+
+                        error = ""
+
+                        if (name.isBlank() || email.isBlank() || password.isBlank()) {
+
+                            error = "Заполните все поля"
+
+                        } else if (name.trim().length > 100) {
+
+                            error = "Слишком длинное имя"
+
+                        } else if (!android.util.Patterns.EMAIL_ADDRESS
+                                .matcher(email.trim()).matches()) {
+
+                            error = "Некорректный email"
+
+                        } else if (password.length < 6) {
+
+                            error = "Пароль должен содержать минимум 6 символов"
+
+                        } else {
+
+                            isLoading = true
+
+                            scope.launch {
+
+                                val auth = FirebaseAuth.getInstance()
+                                var createdUser: FirebaseUser? = null
+                                var serverRequestStarted = false
+
+                                try {
+
+                                    val result = auth.createUserWithEmailAndPassword(
+                                        email.trim(),
+                                        password
+                                    ).await()
+
+                                    val firebaseUser = result.user
+                                        ?: throw Exception("Пользователь не создан")
+
+                                    createdUser = firebaseUser
+
+                                    val profile = UserProfileChangeRequest.Builder()
+                                        .setDisplayName(name.trim())
+                                        .build()
+
+                                    firebaseUser.updateProfile(profile).await()
+
+                                    val token = firebaseUser.getIdToken(true)
+                                        .await().token
+                                        ?: throw Exception("Не удалось получить токен")
+
+                                    serverRequestStarted = true
+
+                                    syncUser(
+                                        token,
+                                        name.trim(),
+                                        firebaseUser.uid,
+                                        database
+                                    )
+
+                                    onRegisterSuccess()
+
+                                } catch (e: CancellationException) {
+
+                                    throw e
+
+                                } catch (e: Exception) {
+
+                                    error = e.message ?: "Ошибка регистрации"
+
+                                    if (createdUser != null) {
+
+                                        if (!serverRequestStarted) {
+
+                                            try {
+
+                                                createdUser.delete().await()
+
+                                            } catch (deleteError: CancellationException) {
+
+                                                throw deleteError
+
+                                            } catch (deleteError: Exception) {
+
+                                                error = "Не удалось удалить созданный аккаунт. " +
+                                                        "Попробуйте войти."
+                                            }
+
+                                        } else {
+
+                                            error = "Не удалось завершить синхронизацию. " +
+                                                    "Попробуйте войти в аккаунт."
+                                        }
+
+                                        auth.signOut()
+                                    }
+
+                                } finally {
+
+                                    isLoading = false
+                                }
+                            }
+                        }
+                    },
+
+                    enabled = !isLoading,
+
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(52.dp),
+
                     shape = RoundedCornerShape(14.dp),
+
                     colors = ButtonDefaults.buttonColors(
                         containerColor = MaterialTheme.colorScheme.primary,
                         contentColor = MaterialTheme.colorScheme.onPrimary
                     )
+
                 ) {
                     Text(
                         text = stringResource(R.string.register_button),
