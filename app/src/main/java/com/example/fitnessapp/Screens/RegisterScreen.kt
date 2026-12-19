@@ -223,12 +223,6 @@ fun RegisterScreen(
 
                                     createdUser = firebaseUser
 
-                                    val profile = UserProfileChangeRequest.Builder()
-                                        .setDisplayName(name.trim())
-                                        .build()
-
-                                    firebaseUser.updateProfile(profile).await()
-
                                     val token = firebaseUser.getIdToken(true)
                                         .await().token
                                         ?: throw Exception("Не удалось получить токен")
@@ -250,34 +244,7 @@ fun RegisterScreen(
 
                                 } catch (e: Exception) {
 
-                                    error = e.message ?: "Ошибка регистрации"
 
-                                    if (createdUser != null) {
-
-                                        if (!serverRequestStarted) {
-
-                                            try {
-
-                                                createdUser.delete().await()
-
-                                            } catch (deleteError: CancellationException) {
-
-                                                throw deleteError
-
-                                            } catch (deleteError: Exception) {
-
-                                                error = "Не удалось удалить созданный аккаунт. " +
-                                                        "Попробуйте войти."
-                                            }
-
-                                        } else {
-
-                                            error = "Не удалось завершить синхронизацию. " +
-                                                    "Попробуйте войти в аккаунт."
-                                        }
-
-                                        auth.signOut()
-                                    }
 
                                 } finally {
 

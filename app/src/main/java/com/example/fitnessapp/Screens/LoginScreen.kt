@@ -46,7 +46,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.material3.CircularProgressIndicator
 import com.example.fitnessapp.data.FitnessDatabase
-import com.example.fitnessapp.ktor.syncUser
+import com.example.fitnessapp.ktor.getCurrentUser
 import com.google.firebase.auth.FirebaseAuth
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.tasks.await
@@ -187,16 +187,11 @@ fun LoginScreen(
                                             "Не удалось получить токен"
                                         )
 
-                                    val name = firebaseUser.displayName
-                                        ?.takeIf { it.isNotBlank() }
-                                        ?: email.trim().substringBefore("@")
-                                            .take(100)
 
-                                    syncUser(
-                                        token,
-                                        name,
-                                        firebaseUser.uid,
-                                        database
+                                    getCurrentUser(
+                                        token = token,
+                                        database = database,
+                                        firebaseUid = firebaseUser.uid
                                     )
 
                                     onLoginSuccess()
@@ -220,7 +215,7 @@ fun LoginScreen(
                         }
                     },
 
-                    enabled = !isLoading, // ДОБАВЛЕНО
+                    enabled = !isLoading,
 
                     modifier = Modifier
                         .fillMaxWidth()

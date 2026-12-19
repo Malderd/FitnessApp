@@ -42,18 +42,8 @@ suspend fun syncUser(
 
         val user = response.body<UserEntity>()
             .copy(firebaseUid = firebaseUid)
-        try {
 
-            database.userDao().insert(user)
-
-        } catch (e: CancellationException) {
-
-            throw e
-
-        } catch (e: Exception) {
-
-            throw e
-        }
+        database.userDao().insert(user)
 
         return user
 
@@ -66,7 +56,6 @@ suspend fun syncUser(
 // Получение данных текущего пользователя
 suspend fun getCurrentUser(
     token: String,
-    userId: Long?,
     database: FitnessDatabase,
     onCached: () -> Unit = {},
     firebaseUid: String
@@ -82,9 +71,9 @@ suspend fun getCurrentUser(
 
     if (response == null) {
 
-        val user = userId?.let {
-            database.userDao().getById(it)
-        } ?: throw Exception("Нет сохранённых данных пользователя")
+        val user = database.userDao()
+            .getByFirebaseUid(firebaseUid)
+            ?: throw Exception("Нет сохранённых данных пользователя")
 
         onCached()
         return user

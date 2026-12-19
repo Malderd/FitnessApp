@@ -18,8 +18,7 @@ import com.example.fitnessapp.data.entity.*
         NotificationEntity::class,
         ChatMessageEntity::class
     ],
-    version = 2,
-    exportSchema = false
+    version = 2
 )
 abstract class FitnessDatabase : RoomDatabase() {
 
